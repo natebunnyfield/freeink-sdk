@@ -174,6 +174,7 @@ with tempfile.TemporaryDirectory(prefix="freeink-picco-test-") as directory:
     (root / "BoardConfig.h").write_text(BOARD_CONFIG)
     (root / "Arduino.h").write_text(ARDUINO)
     (root / "SPI.h").write_text("#pragma once\n#include <cstdint>\n")
+    (root / "sdkconfig.h").write_text("#pragma once\n")  # FreeInkDisplay.cpp reads CONFIG_PM_ENABLE (e558af3)
     (root / "esp_heap_caps.h").write_text(HEAP)
     (root / "driver/gpio.h").write_text(GPIO)
     exe = root / "picco"
