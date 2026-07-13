@@ -8,6 +8,10 @@
 #include <PaperMonoBoard.h>
 #endif
 
+#if defined(ARDUINO) && defined(CONFIG_PM_ENABLE) && CONFIG_PM_ENABLE
+#include <esp_pm.h>
+#endif
+
 // Consumer escape hatch for boards whose EPD power/reset live behind glue the
 // SDK doesn't know. Weak REFERENCES only — an SDK-internal implementation
 // can't ride these (a weak ref doesn't force the archive member that defines
@@ -61,12 +65,31 @@ static void IRAM_ATTR epdBusyIsr() {
   if (woken) portYIELD_FROM_ISR();
 }
 
+namespace {
+
+#if defined(ARDUINO) && defined(CONFIG_PM_ENABLE) && CONFIG_PM_ENABLE
+esp_pm_lock_handle_t epdSpiApbLock() {
+  static esp_pm_lock_handle_t lock = nullptr;
+  static bool attempted = false;
+  if (!attempted) {
+    attempted = true;
+    if (esp_pm_lock_create(ESP_PM_APB_FREQ_MAX, 0, "freeink-epd-spi", &lock) != ESP_OK) {
+      lock = nullptr;
+    }
+  }
+  return lock;
+}
+#endif
+
+}  // namespace
+
 void EpdBus::begin(const EpdPins& pins, uint32_t spiHz, BusyPolarity busy, int8_t spiMiso, int8_t coCs) {
   _pins = pins;
   _spiHz = spiHz;
   _busy = busy;
   _coCs = coCs;
   _spi = SPISettings(spiHz, MSBFIRST, SPI_MODE0);
+  _spiApbLockHeld = false;
 
   // One-shot semaphore backing waitRefreshComplete()'s ISR wait (created once).
   if (!s_epdRefreshDone) s_epdRefreshDone = xSemaphoreCreateBinary();
@@ -127,34 +150,65 @@ void EpdBus::reset(uint16_t extraSettleMs) {
   }
 }
 
+void EpdBus::acquireSpiPmLock() {
+#if defined(ARDUINO) && defined(CONFIG_PM_ENABLE) && CONFIG_PM_ENABLE
+  if (_spiApbLockHeld) {
+    return;
+  }
+  esp_pm_lock_handle_t lock = epdSpiApbLock();
+  if (lock != nullptr && esp_pm_lock_acquire(lock) == ESP_OK) {
+    _spiApbLockHeld = true;
+  }
+#endif
+}
+
+void EpdBus::releaseSpiPmLock() {
+#if defined(ARDUINO) && defined(CONFIG_PM_ENABLE) && CONFIG_PM_ENABLE
+  if (!_spiApbLockHeld) {
+    return;
+  }
+  esp_pm_lock_handle_t lock = epdSpiApbLock();
+  if (lock != nullptr && esp_pm_lock_release(lock) == ESP_OK) {
+    _spiApbLockHeld = false;
+  }
+#endif
+}
+
 void EpdBus::cmd(uint8_t c) {
+  acquireSpiPmLock();
   SPI.beginTransaction(_spi);
   digitalWrite(_pins.dc, LOW);
   digitalWrite(_pins.cs, LOW);
   SPI.transfer(c);
   digitalWrite(_pins.cs, HIGH);
   SPI.endTransaction();
+  releaseSpiPmLock();
 }
 
 void EpdBus::data(uint8_t d) {
+  acquireSpiPmLock();
   SPI.beginTransaction(_spi);
   digitalWrite(_pins.dc, HIGH);
   digitalWrite(_pins.cs, LOW);
   SPI.transfer(d);
   digitalWrite(_pins.cs, HIGH);
   SPI.endTransaction();
+  releaseSpiPmLock();
 }
 
 void EpdBus::data(const uint8_t* d, uint16_t len) {
+  acquireSpiPmLock();
   SPI.beginTransaction(_spi);
   digitalWrite(_pins.dc, HIGH);
   digitalWrite(_pins.cs, LOW);
   SPI.writeBytes(d, len);
   digitalWrite(_pins.cs, HIGH);
   SPI.endTransaction();
+  releaseSpiPmLock();
 }
 
 void EpdBus::cmdData(uint8_t c, const uint8_t* d, uint16_t len) {
+  acquireSpiPmLock();
   SPI.beginTransaction(_spi);
   digitalWrite(_pins.cs, LOW);
   digitalWrite(_pins.dc, LOW);
@@ -165,6 +219,7 @@ void EpdBus::cmdData(uint8_t c, const uint8_t* d, uint16_t len) {
   }
   digitalWrite(_pins.cs, HIGH);
   SPI.endTransaction();
+  releaseSpiPmLock();
 }
 
 void EpdBus::cmdData2(uint8_t c, uint8_t d0, uint8_t d1) {
@@ -176,6 +231,7 @@ void EpdBus::beginTxn() {
   if (_coCs >= 0) {
     digitalWrite(_coCs, HIGH);
   }
+  acquireSpiPmLock();
   SPI.beginTransaction(_spi);
   digitalWrite(_pins.cs, LOW);
 }
@@ -183,6 +239,7 @@ void EpdBus::beginTxn() {
 void EpdBus::endTxn() {
   digitalWrite(_pins.cs, HIGH);
   SPI.endTransaction();
+  releaseSpiPmLock();
 }
 
 void EpdBus::rawCmd(uint8_t c) {
