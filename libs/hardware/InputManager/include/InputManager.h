@@ -240,6 +240,8 @@ class InputManager {
   void gt911ClearStatus();
   void beginFt6336u();
   void pollFt6336u(unsigned long now);
+  void beginPiccoTouch();               // Onyx Picco PiccoCst (I2C 0x24) init/reset
+  void pollPiccoTouch(unsigned long now);  // tap-dump scaffold — see InputManager.cpp
 
   uint8_t currentState;
   uint8_t lastState;
