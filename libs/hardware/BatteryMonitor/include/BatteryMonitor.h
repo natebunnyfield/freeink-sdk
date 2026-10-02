@@ -112,6 +112,12 @@ public:
     // can't be reached.
     static bool configureCharger();
 
+    // Loads batteryGauge.designCapacityMah into a BQ27220 whose Design Capacity reads
+    // TI's 3000 mAh default (it returns there whenever the gauge loses power) or whose
+    // FullChargeCapacity() reads more than a quarter above it. One short step per call,
+    // about 8 s in all: call from the task that owns the gauge until it returns false.
+    static bool loadDesignCapacity();
+
 private:
     bool hasAdcBackend() const;
     bool hasGaugeBackend() const;
