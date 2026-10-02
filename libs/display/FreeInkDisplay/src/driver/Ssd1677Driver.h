@@ -53,6 +53,9 @@ struct Ssd1677Config {
   // collapsing toward B/W). The X4 keeps the panel powered between fast
   // refreshes, so it never needs this and keeps stock behavior.
   bool grayPowerUpFirst = false;
+  // 110-byte B/W LUT for FAST refreshes, activated with 0xCC instead of the OTP
+  // fastSeqOverride; nullptr keeps the OTP waveform.
+  const unsigned char* fastLut = nullptr;
 };
 
 // Standard config (Xteink X4 / GDEQ0426T82). Panel mounting (mirror/180°) is NOT

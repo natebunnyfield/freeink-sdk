@@ -270,6 +270,16 @@ void Ssd1677Driver::refresh(EpdBus& bus, RefreshMode mode, bool turnOff, bool as
 #endif
   bus.cmd(CMD_DISPLAY_UPDATE_CTRL1);
   bus.data((mode == RefreshMode::Fast) ? CTRL1_NORMAL : CTRL1_BYPASS_RED);
+  // Board B/W fast LUT: load it so the custom-LUT branch below activates 0xCC.
+  // Not while a grayscale LUT is already loaded.
+  const bool fastLut = mode == RefreshMode::Fast && _cfg.fastLut != nullptr && !_customLutActive;
+  if (fastLut) {
+    setCustomLut(bus, true, _cfg.fastLut);
+    if (_cfg.borderWaveformFast != 0) {
+      bus.cmd(CMD_BORDER_WAVEFORM);
+      bus.data(_cfg.borderWaveformFast);
+    }
+  }
 
   // Per-board absolute update sequence (vendor 0x22 values). When set, it selects
   // the panel's waveform directly — including load-temperature and the partial/DU
@@ -353,6 +363,7 @@ void Ssd1677Driver::refresh(EpdBus& bus, RefreshMode mode, bool turnOff, bool as
   bus.data(displayMode);
   bus.cmd(CMD_MASTER_ACTIVATION);
   if (!async) bus.waitRefreshComplete("refresh");
+  if (fastLut) setCustomLut(bus, false, nullptr);
 #if defined(SSD1677_PROBE_DEBUG) && SSD1677_PROBE_DEBUG
   // esp_rom_printf hits the always-on IDF console; Serial (HWCDC) drops on S3.
   esp_rom_printf("[SSD1677] %s refresh %ums (ctrl2=0x%x)\n", dbgMode, (unsigned)(millis() - dbgStart), displayMode);
