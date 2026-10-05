@@ -170,6 +170,10 @@ uint8_t InputManager::getState() {
 
 InputManager::ButtonHook InputManager::s_buttonHook = nullptr;
 
+bool InputManager::prepareForDeepSleep() {
+  return true;
+}
+
 void InputManager::beginAsync(const uint8_t taskPriority, const uint32_t pollMs, const uint8_t queueLen) {
   if (_asyncTask) return;  // already running
   _asyncPollMs = pollMs;
