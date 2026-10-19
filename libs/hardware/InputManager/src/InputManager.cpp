@@ -86,6 +86,12 @@ InputManager::InputManager()
       twoButtonLongPressActive(false) {}
 
 void InputManager::begin() {
+#if FREEINK_DEVICE_PICCO
+  // pinMode preserves wake interrupt types; a held polled button must not trigger a level ISR.
+  if (BoardConfig::isPicco() && BoardConfig::ACTIVE.input.power >= 0) {
+    detachInterrupt(BoardConfig::ACTIVE.input.power);
+  }
+#endif
   if (hasToggleSwitch()) {
     pinMode(BoardConfig::ACTIVE.input.toggleSwitch, INPUT_PULLUP);
     toggleSwitchOn = toggleSwitchRaw = digitalRead(BoardConfig::ACTIVE.input.toggleSwitch) == LOW;
