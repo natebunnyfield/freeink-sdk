@@ -251,8 +251,8 @@ class InputManager {
   void gt911ClearStatus();
   void beginFt6336u();
   void pollFt6336u(unsigned long now);
-  void beginPiccoTouch();               // Onyx Picco PiccoCst (I2C 0x24) init/reset
-  void pollPiccoTouch(unsigned long now);
+  void beginTma525c();               // Onyx Picco Parade TMA525C (I2C 0x24) init/reset
+  void pollTma525c(unsigned long now);
 
   void updateToggleSwitch(unsigned long now);
   bool toggleSwitchOn = false;

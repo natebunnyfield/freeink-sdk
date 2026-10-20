@@ -189,7 +189,7 @@ bool piccoWaitInt(int8_t irq, unsigned long timeoutMs);
 bool InputManager::prepareForDeepSleep() {
 #if FREEINK_DEVICE_PICCO
   if (const auto& t = BoardConfig::ACTIVE.touch;
-      t.controller == BoardConfig::TouchController::PiccoCst && t.i2cAddress != 0) {
+      t.controller == BoardConfig::TouchController::Tma525c && t.i2cAddress != 0) {
     // Stock FUN_4200c730: SET_POWER(SLEEP) to command register 0x0005, wait
     // for the response, then pull RST/INT/GPIO12 down. deepSleep() floats the
     // digital pad config, so the pulldowns are set in the RTC domain.
@@ -759,10 +759,12 @@ void InputManager::beginTouch() {
     beginFt6336u();
     return;
   }
-  if (t.controller == BoardConfig::TouchController::PiccoCst) {
-    beginPiccoTouch();
+#if FREEINK_TOUCH_TMA525C
+  if (t.controller == BoardConfig::TouchController::Tma525c) {
+    beginTma525c();
     return;
   }
+#endif
   // CHSC6x: I2C bus only. The IRQ is left unconfigured — it's a brief pulse on
   // this controller, so detection polls I2C and gates on the frame's touch bit
   // instead (see decodeChsc6xFrame / updateTouchFromIrq).
@@ -797,8 +799,10 @@ uint8_t InputManager::serviceTouch() {
     pollFt5x06(now);
   } else if (t.controller == BoardConfig::TouchController::Ft6336u) {
     pollFt6336u(now);
-  } else if (t.controller == BoardConfig::TouchController::PiccoCst) {
-    pollPiccoTouch(now);
+#if FREEINK_TOUCH_TMA525C
+  } else if (t.controller == BoardConfig::TouchController::Tma525c) {
+    pollTma525c(now);
+#endif
   } else {
     updateTouchFromIrq(now, 0);  // detection polls I2C; the IRQ is unused now
     // Synthesized confirm tracks an actually-detected press, not the IRQ line.
@@ -1102,6 +1106,7 @@ void InputManager::pollFt5x06(const unsigned long now) {
 // rec[1] bits 0-4 = touch ID, bits 5-6 = event (3 = lift-off), rec[2..3] = X,
 // rec[4..5] = Y (LE). Stock inverts both against the native 480x800 portrait
 // digitizer (x = 480 - X, y = 800 - Y).
+#if FREEINK_TOUCH_TMA525C
 namespace {
 constexpr uint16_t PICCO_TOUCH_W = 480;
 constexpr uint16_t PICCO_TOUCH_H = 800;
@@ -1140,7 +1145,7 @@ uint16_t piccoCrc(const uint8_t* p, size_t n) {
 }
 }  // namespace
 
-void InputManager::beginPiccoTouch() {
+void InputManager::beginTma525c() {
   const auto& t = BoardConfig::ACTIVE.touch;
   if (t.sda < 0 || t.scl < 0 || t.i2cAddress == 0) return;
 
@@ -1199,7 +1204,7 @@ void InputManager::beginPiccoTouch() {
 #endif
 }
 
-void InputManager::pollPiccoTouch(const unsigned long now) {
+void InputManager::pollTma525c(const unsigned long now) {
   if (!touchDataEnabled) return;
   const auto& t = BoardConfig::ACTIVE.touch;
 
@@ -1268,6 +1273,7 @@ void InputManager::pollPiccoTouch(const unsigned long now) {
   touchPressed = true;
   touchReleaseAt = now + PICCO_TOUCH_STALE_MS;
 }
+#endif  // FREEINK_TOUCH_TMA525C
 
 // --- GT911 (LilyGo) ---------------------------------------------------------
 
