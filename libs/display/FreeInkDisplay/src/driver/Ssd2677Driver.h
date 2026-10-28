@@ -21,6 +21,7 @@ namespace freeink {
 
 class Ssd2677Driver : public PanelDriver {
  public:
+  const char* controllerName() const override { return "SSD2677"; }
   uint32_t spiHz() const override;
   BusyPolarity busyPolarity() const override { return BusyPolarity::ActiveLow; }
   PanelGeometry geometry() const override;
