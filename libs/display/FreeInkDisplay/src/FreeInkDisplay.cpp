@@ -567,6 +567,16 @@ void FreeInkDisplay::syncPendingAsync() {
   _refreshPending = false;
 }
 
+void FreeInkDisplay::powerOffBetweenFrames() {
+#if FREEINK_DEVICE_PICCO
+  if (!_driver || !BoardConfig::isPicco()) return;
+  // Upstream also holds its DisplayPmLock (no-light-sleep PM lock, e558af3) here;
+  // the fork's facade has no PM lock anywhere, so this keeps its convention.
+  waitRefreshComplete();
+  _driver->powerOffBetweenFrames(_bus);
+#endif
+}
+
 bool FreeInkDisplay::supportsAsyncRefresh() const {
   return !_inverted && !_inversionDirty && _driver != nullptr && _driver->supportsAsyncDisplay();
 }

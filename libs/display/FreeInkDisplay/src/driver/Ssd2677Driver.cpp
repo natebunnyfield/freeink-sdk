@@ -122,6 +122,14 @@ void Ssd2677Driver::sendPacked(EpdBus& bus, const uint8_t* hi, const uint8_t* lo
   bus.endTxn();
 }
 
+void Ssd2677Driver::powerOffBetweenFrames(EpdBus& bus) {
+  if (_needsPowerOn) return;
+  bus.cmd(CMD_POWER_OFF);
+  bus.data(0x00);
+  bus.waitBusy(" SSD2677 power off");
+  _needsPowerOn = true;
+}
+
 void Ssd2677Driver::refreshWith(EpdBus& bus, const unsigned char* lut, bool turnOff) {
   bus.cmd(CMD_LUT);
   bus.data(lut, LUT_LEN);
@@ -133,12 +141,7 @@ void Ssd2677Driver::refreshWith(EpdBus& bus, const unsigned char* lut, bool turn
   bus.cmd(CMD_REFRESH);
   bus.data(0x00);
   bus.waitRefreshComplete("refresh");
-  if (turnOff) {
-    bus.cmd(CMD_POWER_OFF);
-    bus.data(0x00);
-    bus.waitBusy(" SSD2677 power off");
-    _needsPowerOn = true;
-  }
+  if (turnOff) powerOffBetweenFrames(bus);
 }
 
 void Ssd2677Driver::copyGrayscaleLsb(EpdBus& bus, const uint8_t* lsb) {
