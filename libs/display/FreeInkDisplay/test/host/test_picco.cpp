@@ -306,7 +306,7 @@ int main(int argc, char** argv) {
     expectRefresh(d, RefreshMode::Fast, 0xC4, lut_picco_depg_full);  // first paint: HALF on the board LUT
     expectRefresh(d, RefreshMode::Full, 0xE4, lut_picco_depg_full);
     expectRefresh(d, RefreshMode::Half, 0xC4, lut_picco_depg_full);
-    expectRefresh(d, RefreshMode::Fast, 0xCC, lut_picco_depg_fast);
+    expectRefresh(d, RefreshMode::Fast, 0xCC, lut_picco_depg_fast_9);
     expectStickyGray(d);
   } else {
     assert(variant == 0);
