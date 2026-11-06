@@ -1118,7 +1118,8 @@ constexpr unsigned long PICCO_TOUCH_STALE_MS = 3000;
 // One PIP report into buf (at most cap bytes); returns its length, 0 if none.
 uint16_t piccoReadReport(uint8_t addr, uint8_t* buf, uint16_t cap) {
   if (Wire.requestFrom(addr, static_cast<uint8_t>(2), static_cast<uint8_t>(true)) != 2) return 0;
-  const uint16_t len = Wire.read() | (Wire.read() << 8);
+  const uint8_t low = Wire.read();
+  const uint16_t len = low | (static_cast<uint16_t>(Wire.read()) << 8);
   if (len < 2 || len > cap) return 0;
   const uint8_t got = Wire.requestFrom(addr, static_cast<uint8_t>(len), static_cast<uint8_t>(true));
   for (uint8_t i = 0; i < got; ++i) buf[i] = Wire.read();
