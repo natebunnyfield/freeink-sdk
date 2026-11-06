@@ -507,7 +507,17 @@ void Ssd1677Driver::refresh(EpdBus& bus, RefreshMode mode, bool turnOff, bool as
     // after this pass; mirror that so the next refresh re-enables the rails.
     displayMode = 0xCC;
     if (turnOff) displayMode |= 0x03;
+#if FREEINK_DEVICE_PICCO
+    // Fork (picco-a): upstream 39606d5's power-state fix, Picco builds only. 0xCC
+    // carries no disable bits, so the rails stay up unless turnOff added them.
+    // Every Picco FAST page runs through here (its board fast LUT), and with the
+    // flag forced false powerOffController() — the deep-sleep power-down and
+    // powerOffBetweenFrames() — would skip a panel that is in fact powered.
+    // X4/X3/Sticky keep the fork's existing behavior below.
+    _isScreenOn = !turnOff;
+#else
     _isScreenOn = false;
+#endif
   } else {  // Fast
     displayMode |= 0x1C;
   }
