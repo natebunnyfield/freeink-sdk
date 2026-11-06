@@ -294,7 +294,7 @@ Ssd1677Driver::Ssd1677Driver(const Ssd1677Config& cfg)
 #endif
 
 uint32_t Ssd1677Driver::spiHz() const {
-  return BoardConfig::ACTIVE.displaySpiHz != 0 ? BoardConfig::ACTIVE.displaySpiHz : 20000000;
+  return BoardConfig::ACTIVE.displaySpiHz != 0 ? BoardConfig::ACTIVE.displaySpiHz : 40000000;
 }
 
 PanelGeometry Ssd1677Driver::geometry() const { return {_w, _h, _wb, _bufferSize}; }
