@@ -129,7 +129,23 @@ static void expectIdlePower(Ssd1677Driver& d) {
   if (d._cfg.fastLut) assert(sawCommand(bus, 0x22) && lastRegister(bus, 0x22) == 0x03);
 }
 
+// SSD1677 default SPI clock: 40 MHz when a board leaves displaySpiHz at 0
+// (Sticky and DE_LINK do, BoardConfig.h), and the board's own value wins
+// otherwise. 5f34795 restored the 40 MHz after a cherry-pick had halved it
+// silently; this is the gate the fork ruling 2026-11-06 ("Add all three")
+// asked for. The harness's ACTIVE is a Picco (20 MHz), restored afterwards.
+static void expectSsd1677SpiDefault() {
+  const uint32_t saved = BoardConfig::ACTIVE.displaySpiHz;
+  Ssd1677Driver d;
+  BoardConfig::ACTIVE.displaySpiHz = 0;
+  assert(d.spiHz() == 40000000);
+  BoardConfig::ACTIVE.displaySpiHz = 20000000;
+  assert(d.spiHz() == 20000000);
+  BoardConfig::ACTIVE.displaySpiHz = saved;
+}
+
 int main(int argc, char** argv) {
+  expectSsd1677SpiDefault();
   const char* which = argc > 1 ? argv[1] : "yrd";
   static const uint8_t yrd[10] = {0xCA, 0xFE, 0x00, 0x16, 0x77, 0x02, 0x10, 0x01, 0x00, 0x91};
   static const uint8_t depg[10] = {0xCA, 0xFE, 0x00, 0x16, 0x77, 0x00, 0x08, 0x01, 0x00, 0x4E};
