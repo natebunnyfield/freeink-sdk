@@ -91,17 +91,39 @@ int main() {
   assert(in.wasTouchTap(tx, ty));
   assert(b.valid);
 
-  // A second finger on the glass spends the contact: never a tap.
+  // Two fingers: multi-touch is not decoded, so the touch is SPENT while still
+  // down (isTouchHeldAt false: the firmware decoder's "ended, not a gesture"),
+  // and it stays spent whichever finger the controller lists first, until
+  // every finger has lifted. Here B (id 4) is listed first the moment it lands.
+  float hx = 0, hy = 0;
   Wire.push(touchReport(100, 200, 0, 1, 3));
   fakeNow += 20;
   in.update();
-  Wire.push(touchReport(100, 200, 0, 2, 3));
+  assert(in.isTouchHeldAt(hx, hy));
+  Wire.push(touchReport(400, 600, 0, 2, 4));
   fakeNow += 20;
   in.update();
-  Wire.push(touchReport(100, 200, 3, 1, 3));
+  assert(in.isTouchPressed() && !in.wasTouchReleased() && !in.isTouchHeldAt(hx, hy));
+  Wire.push(touchReport(400, 600, 0, 1, 4));  // A left; B alone, still spent
   fakeNow += 20;
   in.update();
-  assert(in.wasTouchReleased() && !in.wasTouchTap(tx, ty));
+  assert(in.isTouchPressed() && !in.wasTouchReleased() && !in.isTouchHeldAt(hx, hy));
+  Wire.push(touchReport(400, 600, 3, 1, 4));
+  fakeNow += 20;
+  in.update();
+  // Suppressed: the release edge is hidden too (suppressTouchContact contract).
+  assert(!in.isTouchPressed() && !in.wasTouchTap(tx, ty) && !in.wasSwipe(sx0, sy0, sx1, sy1));
+  // ...and the latch is gone once every finger has: a fresh single tap works.
+  fakeNow += 20;
+  in.update();
+  Wire.push(touchReport(240, 400, 0, 1, 5));
+  fakeNow += 20;
+  in.update();
+  assert(in.isTouchHeldAt(hx, hy));
+  Wire.push(touchReport(240, 400, 3, 1, 5));
+  fakeNow += 20;
+  in.update();
+  assert(in.wasTouchTap(tx, ty));
 
   std::puts("Picco TMA525C touch passed");
 }

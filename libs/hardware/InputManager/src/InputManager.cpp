@@ -1220,6 +1220,7 @@ void InputManager::pollTma525c(const unsigned long now) {
       touchPressed = false;
       touchPoint.valid = false;
       touchTrackId = 0xFF;
+      touchMultiLatched = false;
     }
     return;
   }
@@ -1245,6 +1246,9 @@ void InputManager::pollTma525c(const unsigned long now) {
     touchPressed = false;
     touchPoint.valid = false;
     touchTrackId = 0xFF;
+    // A lift-off record in the first slot with other fingers still reported is
+    // ONE finger leaving a multi-finger touch: the rest stay spent.
+    if (count <= 1) touchMultiLatched = false;
     return;
   }
 
@@ -1253,14 +1257,21 @@ void InputManager::pollTma525c(const unsigned long now) {
   if (x > PICCO_TOUCH_W || y > PICCO_TOUCH_H) return;
 
   // Single-touch guard (fork survey #20, the half of Free-Ink 2264d13 that is
-  // not multi-touch). The controller numbers each contact. A new track id while
-  // a contact is down means the old finger lifted and its lift-off record was
-  // lost: end the old contact HERE, from its own last point, rather than let
-  // the new finger move it (its swipe or tap would be measured from the old
-  // finger's origin). The new finger starts at its next report, so a press and
-  // a release never land on the same update.
+  // not multi-touch). The controller numbers each contact.
+  //   * More than one contact reported: multi-touch is not decoded here
+  //     (single-touch ruling), so the touch is SPENT -- suppressed while it is
+  //     still down, so the firmware's decoder sees it end as no gesture -- and
+  //     stays spent, whichever finger is reported first, until every finger
+  //     has lifted (touchMultiLatched).
+  //   * Otherwise a new track id while a contact is down means the old finger
+  //     lifted and its lift-off record was lost: end the old contact HERE, from
+  //     its own last point, rather than let the new finger move it (its swipe
+  //     or tap would be measured from the old finger's origin). The new finger
+  //     starts at its next report, so a press and a release never share an
+  //     update.
   const uint8_t trackId = rec[1] & 0x1F;
-  if (touchPressed && trackId != touchTrackId) {
+  if (count > 1) touchMultiLatched = true;
+  if (touchPressed && trackId != touchTrackId && !touchMultiLatched) {
     touchReleasedEvent = true;
     lastTouchHeldDurationMs = now - touchDownPoint.timestamp;
     touchUpPoint = touchPoint;
@@ -1292,13 +1303,15 @@ void InputManager::pollTma525c(const unsigned long now) {
   if (absInt(dx) > TOUCH_TAP_SLOP_PX || absInt(dy) > TOUCH_TAP_SLOP_PX) touchMovedBeyondTapSlop = true;
   if (absInt(dx) > TOUCH_TAP_RELEASE_SLOP_PX || absInt(dy) > TOUCH_TAP_RELEASE_SLOP_PX)
     touchMovedBeyondTapReleaseSlop = true;
-  // A second finger on the glass is never a tap or a hold (single-touch ruling:
-  // multi-touch gestures are not decoded, so the contact is spent).
-  if (count > 1) {
+  touchPressed = true;
+  if (touchMultiLatched) {
+    // suppressTouchContact() by hand: isTouchHeldAt() reads false from now on,
+    // which the firmware's decoder takes as "ended, not a gesture"; tap, swipe
+    // and long press report nothing for it either.
+    touchSuppressed = true;
     touchMovedBeyondTapSlop = true;
     touchMovedBeyondTapReleaseSlop = true;
   }
-  touchPressed = true;
   touchReleaseAt = now + PICCO_TOUCH_STALE_MS;
 }
 #endif  // FREEINK_TOUCH_TMA525C
