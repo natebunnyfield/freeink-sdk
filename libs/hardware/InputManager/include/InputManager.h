@@ -299,6 +299,7 @@ class InputManager {
   TouchPoint touchDownPoint = {false, 0, 0, 0};  // first sample of the current contact (tap routing)
   TouchPoint touchUpPoint = {false, 0, 0, 0};    // last sample before release (swipe routing)
   unsigned long lastTouchHeldDurationMs = 0;     // contact duration, latched at release
+  uint8_t touchTrackId = 0xFF;                  // TMA525C contact id of the live touch; 0xFF = none
   bool touchMovedBeyondTapSlop = false;          // cancels stationary hold/long-press classification
   bool touchMovedBeyondTapReleaseSlop = false;   // cancels tap-on-release once motion reaches swipe distance
   bool touchLongPressEvent = false;              // one-shot, mirrors touchHomeKeyLongEvent

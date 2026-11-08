@@ -1219,6 +1219,7 @@ void InputManager::pollTma525c(const unsigned long now) {
       touchUpPoint = touchPoint;
       touchPressed = false;
       touchPoint.valid = false;
+      touchTrackId = 0xFF;
     }
     return;
   }
@@ -1243,12 +1244,32 @@ void InputManager::pollTma525c(const unsigned long now) {
     }
     touchPressed = false;
     touchPoint.valid = false;
+    touchTrackId = 0xFF;
     return;
   }
 
   const uint16_t x = static_cast<uint16_t>(rec[2] | (rec[3] << 8));
   const uint16_t y = static_cast<uint16_t>(rec[4] | (rec[5] << 8));
   if (x > PICCO_TOUCH_W || y > PICCO_TOUCH_H) return;
+
+  // Single-touch guard (fork survey #20, the half of Free-Ink 2264d13 that is
+  // not multi-touch). The controller numbers each contact. A new track id while
+  // a contact is down means the old finger lifted and its lift-off record was
+  // lost: end the old contact HERE, from its own last point, rather than let
+  // the new finger move it (its swipe or tap would be measured from the old
+  // finger's origin). The new finger starts at its next report, so a press and
+  // a release never land on the same update.
+  const uint8_t trackId = rec[1] & 0x1F;
+  if (touchPressed && trackId != touchTrackId) {
+    touchReleasedEvent = true;
+    lastTouchHeldDurationMs = now - touchDownPoint.timestamp;
+    touchUpPoint = touchPoint;
+    touchPressed = false;
+    touchPoint.valid = false;
+    touchTrackId = 0xFF;
+    return;
+  }
+  touchTrackId = trackId;
   const uint16_t px = PICCO_TOUCH_W - x;  // stock orientation
   const uint16_t py = PICCO_TOUCH_H - y;
   const uint16_t sx = t.swapXY ? py : px;
@@ -1271,6 +1292,12 @@ void InputManager::pollTma525c(const unsigned long now) {
   if (absInt(dx) > TOUCH_TAP_SLOP_PX || absInt(dy) > TOUCH_TAP_SLOP_PX) touchMovedBeyondTapSlop = true;
   if (absInt(dx) > TOUCH_TAP_RELEASE_SLOP_PX || absInt(dy) > TOUCH_TAP_RELEASE_SLOP_PX)
     touchMovedBeyondTapReleaseSlop = true;
+  // A second finger on the glass is never a tap or a hold (single-touch ruling:
+  // multi-touch gestures are not decoded, so the contact is spent).
+  if (count > 1) {
+    touchMovedBeyondTapSlop = true;
+    touchMovedBeyondTapReleaseSlop = true;
+  }
   touchPressed = true;
   touchReleaseAt = now + PICCO_TOUCH_STALE_MS;
 }

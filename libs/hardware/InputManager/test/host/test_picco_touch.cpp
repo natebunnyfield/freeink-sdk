@@ -5,8 +5,8 @@
 #include <Wire.h>
 #include <InputManager.h>
 
-static std::vector<uint8_t> touchReport(uint16_t x, uint16_t y, uint8_t event, uint8_t count = 1) {
-  return {17, 0, 0x01, 0, 0, count, 0, 0x00, static_cast<uint8_t>(event << 5), static_cast<uint8_t>(x),
+static std::vector<uint8_t> touchReport(uint16_t x, uint16_t y, uint8_t event, uint8_t count = 1, uint8_t id = 0) {
+  return {17, 0, 0x01, 0, 0, count, 0, 0x00, static_cast<uint8_t>((event << 5) | (id & 0x1F)), static_cast<uint8_t>(x),
           static_cast<uint8_t>(x >> 8), static_cast<uint8_t>(y), static_cast<uint8_t>(y >> 8), 0, 0, 0, 0};
 }
 
@@ -63,5 +63,45 @@ int main() {
   fakeNow += 3100;
   in.update();
   assert(!in.isTouchPressed());
+
+  // Fork survey #20: finger A (id 1) lands and its lift-off record is lost;
+  // finger B (id 2) lands elsewhere. B must not move A's contact: A ends on
+  // B's first report (released at A's own last point, no press that frame),
+  // and B begins as a fresh contact on its next report.
+  Wire.push(touchReport(100, 200, 0, 1, 1));
+  fakeNow += 20;
+  in.update();
+  assert(in.wasTouchPressed());
+  Wire.push(touchReport(400, 600, 0, 1, 2));
+  fakeNow += 20;
+  in.update();
+  assert(in.wasTouchReleased() && !in.wasTouchPressed() && !in.isTouchPressed());
+  float tx = 0, ty = 0;
+  assert(in.wasTouchTap(tx, ty));  // A was a still finger: its own tap, at its own origin
+  float sx0, sy0, sx1, sy1;
+  assert(!in.wasSwipe(sx0, sy0, sx1, sy1));  // not a swipe from A's origin to B's position
+  Wire.push(touchReport(400, 600, 0, 1, 2));
+  fakeNow += 20;
+  in.update();
+  assert(in.wasTouchPressed() && in.isTouchPressed());
+  auto b = in.getTouchPoint();
+  Wire.push(touchReport(400, 600, 3, 1, 2));
+  fakeNow += 20;
+  in.update();
+  assert(in.wasTouchTap(tx, ty));
+  assert(b.valid);
+
+  // A second finger on the glass spends the contact: never a tap.
+  Wire.push(touchReport(100, 200, 0, 1, 3));
+  fakeNow += 20;
+  in.update();
+  Wire.push(touchReport(100, 200, 0, 2, 3));
+  fakeNow += 20;
+  in.update();
+  Wire.push(touchReport(100, 200, 3, 1, 3));
+  fakeNow += 20;
+  in.update();
+  assert(in.wasTouchReleased() && !in.wasTouchTap(tx, ty));
+
   std::puts("Picco TMA525C touch passed");
 }
