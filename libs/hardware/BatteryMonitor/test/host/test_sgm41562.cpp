@@ -19,6 +19,7 @@ int checksFailed = 0;
 
 uint8_t regs[16] = {};
 bool present = true;
+unsigned chargerReads = 0;
 }  // namespace
 
 bool hostI2cWrite(const uint8_t addr, const std::vector<uint8_t>& bytes) {
@@ -28,6 +29,7 @@ bool hostI2cWrite(const uint8_t addr, const std::vector<uint8_t>& bytes) {
 }
 bool hostI2cRead(const uint8_t addr, const uint8_t reg, uint8_t* out, const size_t length) {
   if (addr != 0x03 || !present || length != 1 || reg >= sizeof(regs)) return false;
+  ++chargerReads;
   *out = regs[reg];
   return true;
 }
@@ -68,8 +70,8 @@ int main() {
   hostAdcMv = 1965;  // 3930 mV -> 66%
   CHECK(bm.readPercentage() == 66);
   regs[0x08] = 0x12;  // fast charging
-  hostAdcMv = 2152;   // 4304 mV under charge -> 94%
-  CHECK(bm.readPercentage() == 94);
+  hostAdcMv = 2152;   // 4304 mV under charge -> 98% (Free-Ink 19767de: was 94)
+  CHECK(bm.readPercentage() == 98);
   hostAdcMv = 2170;  // above 4305 -> full
   CHECK(bm.readPercentage() == 100);
   hostAdcMv = 0;  // failed read never reads full
@@ -117,6 +119,41 @@ int main() {
   CHECK(!bm.isExternalPowerPresent(&known) && !known);
   CHECK(!bm.readStatus().chargingKnown);
   CHECK(!BatteryMonitor::enterShipMode());
+
+  // Free-Ink 19767de (fork survey #19). The charging table repeats 4305 mV for
+  // 95% and 100%; that duplicate anchor now spans 90..100% instead of jumping
+  // 94% -> 100% at one millivolt.
+  present = true;     // the block above took the charger away
+  regs[0x08] = 0x12;  // fast charging
+  hostAdcMv = 2150;   // 4300 mV -> 90%
+  CHECK(bm.readPercentage() == 90);
+  hostAdcMv = 2151;  // 4302 mV -> 94%
+  CHECK(bm.readPercentage() == 94);
+  hostAdcMv = 2152;  // 4304 mV -> 98%, then full at the 4305 mV reference
+  CHECK(bm.readPercentage() == 98);
+  hostAdcMv = 2153;
+  CHECK(bm.readPercentage() == 100);
+
+  // A single ADC spike cannot become a sudden battery drop (median of three
+  // conversions), and one status sample reads the charger exactly ONCE, so
+  // charging and external power cannot come from two sides of a cable change.
+  regs[0x08] = 0x00;  // on battery: the discharging curve, 4280 mV -> 98%
+  const uint32_t readings[] = {2140, 1700, 2141};
+  hostAdcSequence = readings;
+  hostAdcSequenceSize = 3;
+  hostAdcReads = chargerReads = 0;
+  const auto filtered = bm.readStatus();
+  CHECK(filtered.millivolts == 4280 && filtered.percentage == 98);
+  CHECK(hostAdcReads == 3 && chargerReads == 1);
+  CHECK(filtered.chargingKnown && !filtered.charging && filtered.externalPowerKnown && !filtered.externalPower);
+  // Plugged in and charging, from the same single read.
+  regs[0x08] = 0x12;
+  hostAdcMv = 2140;
+  chargerReads = 0;
+  const auto plugged = bm.readStatus();
+  CHECK(chargerReads == 1 && plugged.charging && plugged.externalPower);
+  hostAdcSequence = nullptr;
+  regs[0x08] = 0x00;
 
   std::printf("%d checks, %d failures\n", checksRun, checksFailed);
   return checksFailed == 0 ? 0 : 1;

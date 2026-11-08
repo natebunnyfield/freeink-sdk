@@ -281,7 +281,11 @@ uint16_t piccoPercent(uint16_t mv, bool charging) {
   for (uint8_t i = 1; i <= 20; ++i) {
     if (mv < t[i]) continue;
     const uint16_t hi = t[i - 1], lo = t[i];
-    pct = static_cast<uint16_t>(100 - 5 * i + (hi > lo ? 5 * (mv - lo) / (hi - lo) : 5));
+    // The charging table has the same voltage for 95% and 100%. Span that
+    // duplicate anchor from 90% to 100%, rather than jumping 94% -> 100%
+    // (Free-Ink 19767de).
+    const uint16_t span = hi == t[0] ? 5 * i : 5;
+    pct = static_cast<uint16_t>(100 - 5 * i + (hi > lo ? span * (mv - lo) / (hi - lo) : span));
     break;
   }
   return pct;
@@ -422,6 +426,30 @@ bool BatteryMonitor::configureCharger() {
 BatteryMonitor::Status BatteryMonitor::readStatus() const {
   Status status;
 
+#if FREEINK_DEVICE_PICCO && FREEINK_BATTERY_I2C_GAUGE
+  if (BoardConfig::isPicco() && hasAdcBackend()) {
+    status.supported = true;
+    status.millivolts = readMillivolts();
+    status.millivoltsKnown = status.millivolts > 0;
+    // Decode the whole charger state from ONE transaction (Free-Ink 19767de):
+    // charging and input presence read separately could straddle a cable
+    // being plugged in or pulled, and the percentage read it a third time.
+    uint8_t charger = 0;
+    const auto& g = BoardConfig::ACTIVE.batteryGauge;
+    if (g.chargerAddr != 0 && readReg8(g.chargerAddr, chargerStatusReg(), charger)) {
+      status.chargingKnown = status.externalPowerKnown = true;
+      status.externalPower = (charger & 0x02) != 0;  // REG08 bit 1, as stock
+      const uint8_t charge = (charger >> 3) & 0x03;
+      status.charging = status.externalPower && (charge == 1 || charge == 2);
+    }
+    if (status.millivoltsKnown) {
+      status.percentage = piccoPercent(status.millivolts, status.charging);
+      status.percentageKnown = true;
+    }
+    return status;
+  }
+#endif
+
 #if FREEINK_BATTERY_I2C_GAUGE
   if (BoardConfig::ACTIVE.batteryGauge.gaugeAddr != 0) {
     status.supported = true;
@@ -484,6 +512,19 @@ uint16_t BatteryMonitor::readMillivolts() const {
     return 0;
   }
   if (!hasAdcBackend()) return 0;
+#if FREEINK_DEVICE_PICCO && ESP_IDF_VERSION_MAJOR >= 5
+  if (BoardConfig::isPicco()) {
+    // Three immediate conversions per caller-requested sample, no delays: the
+    // median rejects one isolated spike (Free-Ink 19767de). The firmware still
+    // averages samples over time; this only keeps a single bad conversion out.
+    uint32_t a = analogReadMilliVolts(_adcPin);
+    uint32_t b = analogReadMilliVolts(_adcPin);
+    const uint32_t c = analogReadMilliVolts(_adcPin);
+    if (a > b) std::swap(a, b);
+    const uint32_t median = c < a ? a : (c > b ? b : c);
+    return static_cast<uint16_t>(median * _dividerMultiplier);
+  }
+#endif
 #if ESP_IDF_VERSION_MAJOR < 5
   // ESP-IDF 4.x doesn't have analogReadMilliVolts, so calibrate manually.
   const uint16_t raw = analogRead(_adcPin);
