@@ -84,11 +84,12 @@ const uint8_t kXtfPreBwMid[5][PREBW_LUT_LEN + 1] = {
 };
 
 const GrayLut* selectAaLuts() {
-  // LUT_VER stored by the boot probe. 0x02 has its own table; 0x68 is the newer
-  // set. Reserved 0x69 (and anything unknown) falls back to the 0x68 bytes —
-  // the reference defines no AA waveform for it, and its init/built-in paths
-  // are identical.
-  return BoardConfig::ACTIVE.displayControllerVariant == 0x02 ? kXtfAa02 : kXtfAa68;
+  // LUT_VER stored by the boot probe. Stock's panel LUT registry (X4 Pro
+  // 260917 build) keys 0x02/0x03 to the QY bank and 0x68/0x69 to the ZHX bank;
+  // anything else unknown keeps the fallback to the 0x68 bytes (Free-Ink
+  // 1ff1e92). 0x67 never reaches this: displayGray() skips it.
+  const uint8_t v = BoardConfig::ACTIVE.displayControllerVariant;
+  return (v == 0x02 || v == 0x03) ? kXtfAa02 : kXtfAa68;
 }
 }  // namespace
 
@@ -439,6 +440,29 @@ void Uc8279X4Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOff, c
                                  bool factoryMode) {
   (void)lut;          // waveform is the variant-selected built-in xtfAa table set
   (void)factoryMode;  // 4-level is absolute (defined by the planes)
+
+  // LUT_VER 0x67: stock recognizes the id but ships no external-LUT tables for
+  // it -- that panel refreshes from OTP only (Free-Ink 1ff1e92 reports grayscale
+  // unsupported for it; this fork has no capability query, so the AA refresh is
+  // skipped here instead). Driving it with another vendor's waveform is the
+  // thing to avoid. The planes copyGrayscale* streamed are NOT the B/W base, so
+  // put the base back (as the tail below does) or the next B/W diff runs off a
+  // gray selector plane; with no base snapshot, force a full clear instead.
+  if (BoardConfig::ACTIVE.displayControllerVariant == 0x67) {
+    (void)fb;
+    (void)turnOff;
+    if (_grayBaseValid && _grayBase != nullptr) {
+      streamPlane(bus, CMD_DTM1, _grayBase);
+      streamPlane(bus, CMD_DTM2, _grayBase);
+      _oldPlaneValid = true;
+    } else {
+      _needFullClear = true;
+      _oldPlaneValid = false;
+    }
+    _grayBaseValid = false;
+    _absoluteGrayPlanes = false;
+    return;
+  }
 
   // Vendor AA sequence: PSR (REG=1) -> [planes already in RAM via
   // copyGrayscale*] -> 5x49 LUTs -> CDI (constant 0x97) -> PON -> PSR rewrite ->

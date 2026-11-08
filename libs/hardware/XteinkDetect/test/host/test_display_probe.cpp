@@ -131,5 +131,18 @@ int main() {
   reset(B::XteinkX3, {0,0,0x66});
   assert(detectXteinkDisplayController() == V::Uc81xxConfirmed);
   checkX3Wire();  // previous X4 MTP/status must not leak into the X3 snapshot
+
+  // Fork survey #28 (Free-Ink 1ff1e92): an X4 reporting LUT_VER 0x03 or 0x67 is
+  // a UC8279, not the UC8179 the unrecognized-id fallback used to promote it to.
+  for (uint8_t id : {uint8_t(0x02), uint8_t(0x03), uint8_t(0x67), uint8_t(0x68), uint8_t(0x69)}) {
+    reset(B::XteinkX4, {0, 0, id, 0xff, 0xff}, false);
+    assert(applyXteinkDisplayController());
+    assert(BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8279);
+    assert(BoardConfig::ACTIVE.displayControllerVariant == id);
+  }
+  reset(B::XteinkX4, {0, 0, 1, 0xff, 0xff}, false);
+  assert(applyXteinkDisplayController());
+  assert(BoardConfig::ACTIVE.displayController == BoardConfig::DisplayController::UC8179);
+
   std::puts("X3 stock protocol and X4 regression checks passed");
 }
