@@ -100,6 +100,14 @@ class FreeInkDisplay {
   // refresh after a mode change is automatically promoted from FAST to HALF
   // so single-buffer differential panels cannot compare opposite polarities.
   void setInverted(bool inverted);
+  // Tell the panel driver the content is DARK-background without asking this
+  // class to invert anything. For a caller that does its own polarity flip
+  // (CrossPoint's PanelPolarity, which keeps grayscale, async and window diffs
+  // working in dark mode, all of which setInverted() switches off): the drivers
+  // then re-drive every pixel on a fast refresh so the light residue of each
+  // white->black transition does not park in the black background. Combined
+  // with setInverted() by OR.
+  void setBackgroundHint(bool darkBackground);
   bool toggleInverted();
   bool isInverted() const { return _inverted; }
 #ifndef EINK_DISPLAY_SINGLE_BUFFER_MODE
@@ -449,6 +457,7 @@ class FreeInkDisplay {
   bool _singleBufferFastDiff = false;
   bool _fastGrayscaleLut = false;
   bool _inverted = false;
+  bool _darkBackgroundHint = false;  // setBackgroundHint(); OR'd with _inverted for the driver
   bool _inversionDirty = false;
 
   // Runtime display geometry (seeded from the driver at begin()).

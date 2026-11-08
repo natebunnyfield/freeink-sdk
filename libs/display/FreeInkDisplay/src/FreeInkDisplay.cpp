@@ -190,7 +190,7 @@ void FreeInkDisplay::selectDriver() {
   }
   // A driver chosen after setInverted() (begin(), setDisplayX3()) must still
   // learn the standing content polarity.
-  if (_driver) _driver->setBackgroundHint(_inverted);
+  if (_driver) _driver->setBackgroundHint(_inverted || _darkBackgroundHint);
 }
 
 const char* FreeInkDisplay::getControllerName() const { return _driver ? _driver->controllerName() : nullptr; }
@@ -333,7 +333,14 @@ void FreeInkDisplay::setInverted(const bool inverted) {
   _inversionDirty = true;
   _shadowValid = false;
   _redRamSynced = false;
-  if (_driver) _driver->setBackgroundHint(inverted);
+  if (_driver) _driver->setBackgroundHint(inverted || _darkBackgroundHint);
+}
+
+void FreeInkDisplay::setBackgroundHint(const bool darkBackground) {
+  if (_darkBackgroundHint == darkBackground) return;
+  syncPendingAsync();  // never change the drive rule under a refresh in flight
+  _darkBackgroundHint = darkBackground;
+  if (_driver) _driver->setBackgroundHint(_inverted || _darkBackgroundHint);
 }
 
 bool FreeInkDisplay::toggleInverted() {

@@ -54,6 +54,11 @@ public:
   void sendPlaneFlipped(uint8_t c, const uint8_t* p, uint16_t h, uint16_t wb) {
     (c == 0x10 ? oldPlane : newPlane).assign(p,p+size_t(h)*wb);
   }
+  void sendPlaneFlippedInverted(uint8_t c, const uint8_t* p, uint16_t h, uint16_t wb) {
+    auto& plane = c == 0x10 ? oldPlane : newPlane;
+    plane.assign(p,p+size_t(h)*wb);
+    for (auto& b : plane) b = static_cast<uint8_t>(~b);
+  }
   void fillPlane(uint8_t c, uint8_t v, uint16_t h, uint16_t wb) {
     (c == 0x10 ? oldPlane : newPlane).assign(size_t(h)*wb,v);
   }

@@ -56,6 +56,13 @@ public:
   void sendPlaneFlipped(uint8_t c, const uint8_t* p, uint16_t h, uint16_t wb) {
     (c == 0x10 ? oldPlane : newPlane).assign(p,p+size_t(h)*wb);
   }
+  int invertedOldWrites = 0;
+  void sendPlaneFlippedInverted(uint8_t c, const uint8_t* p, uint16_t h, uint16_t wb) {
+    if (c == 0x10) ++invertedOldWrites;
+    auto& plane = c == 0x10 ? oldPlane : newPlane;
+    plane.assign(p,p+size_t(h)*wb);
+    for (auto& b : plane) b = static_cast<uint8_t>(~b);
+  }
   void fillPlane(uint8_t c, uint8_t v, uint16_t h, uint16_t wb) {
     (c == 0x10 ? oldPlane : newPlane).assign(size_t(h)*wb,v);
   }
@@ -85,7 +92,17 @@ int main() {
  d.display(bus,fb.data(),nullptr,freeink::RefreshMode::Half,true);
  d.display(bus,fb.data(),nullptr,freeink::RefreshMode::Fast,false);
  assert(bus.powerOns == 2);
- std::cout << "PASS: UC8253 cold power-on, warm Full, and power-off/wake\\n";
+ // Dark-background re-drive (restored 2026-11-08, fork survey ruling): with the
+ // hint, a FAST refresh writes the OLD plane as the target's complement so every
+ // pixel is re-driven; without it, never.
+ assert(bus.invertedOldWrites == 0);
+ d.setBackgroundHint(true);
+ d.display(bus,fb.data(),nullptr,freeink::RefreshMode::Fast,false);
+ assert(bus.invertedOldWrites == 1);
+ d.setBackgroundHint(false);
+ d.display(bus,fb.data(),nullptr,freeink::RefreshMode::Fast,false);
+ assert(bus.invertedOldWrites == 1);
+ std::cout << "PASS: UC8253 cold power-on, warm Full, power-off/wake, dark re-drive\\n";
 }
 """)
     exe = root / "test_uc8253_power"
