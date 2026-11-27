@@ -193,10 +193,15 @@ int main(int argc, char** argv) {
       if (w.command == 0x20) lut = &w.bytes;
     assert(lut && *lut == Bytes(lut_picco_se0400_full, lut_picco_se0400_full + 535));
     assert(lastRegister(bus, 0x12) == 0x00);
-    // Stock powers off after every refresh (0ca892a), even with turnOff=false.
-    assert(lastRegister(bus, 0x02) == 0x00 && s._needsPowerOn);
+    // turnOff=false leaves the rails up (CrossPoint 2026-11-27, "Stay powered";
+    // stock powered off after every refresh, 0ca892a): no POF in this frame.
+    for (const auto& w : bus.writes) assert(w.command != 0x02);
+    assert(!s._needsPowerOn);
     bus.clear();
     s.display(bus, newFb.data(), oldFb.data(), RefreshMode::Fast, true);
+    // Already powered: no PON. turnOff=true powers off after the refresh.
+    for (const auto& w : bus.writes) assert(w.command != 0x04);
+    assert(s._needsPowerOn);
     for (const auto& w : bus.writes)
       if (w.command == 0x20) lut = &w.bytes;
     assert(*lut == Bytes(lut_picco_se0400_fast, lut_picco_se0400_fast + 535));
@@ -232,7 +237,7 @@ int main(int argc, char** argv) {
     for (const auto& w : bus.writes)
       if (w.command == 0x20) lut = &w.bytes;
     assert(*lut == Bytes(lut_picco_se0400_gray, lut_picco_se0400_gray + 535));
-    // Every refresh already powered off: idle shutdown has nothing left to do.
+    // The gray refresh powers off: idle shutdown has nothing left to do.
     const auto old = Bytes(s._old, s._old + 48000);
     bus.clear();
     fakeDelayMs = 0;
@@ -245,9 +250,22 @@ int main(int argc, char** argv) {
       if (w.command == 0x04) poweredOn = true;
       if (w.command == 0x12) assert(poweredOn);
       assert(w.command != 0x07);  // no deep sleep
+      assert(w.command != 0x02);  // and no POF: the rails stay up
     }
-    assert(poweredOn && s._needsPowerOn);
+    assert(poweredOn && !s._needsPowerOn);
+    // The caller's idle shutdown powers it down, once, with the old plane kept.
+    bus.clear();
+    s.powerOffBetweenFrames(bus);
+    assert(lastRegister(bus, 0x02) == 0x00 && s._needsPowerOn && !s._needsInitialFull);
+    bus.clear();
+    s.powerOffBetweenFrames(bus);
+    assert(bus.writes.empty());
+    // Deep sleep from a powered panel powers off FIRST, then sleeps.
+    s.display(bus, white.data(), nullptr, RefreshMode::Fast, false);
+    assert(!s._needsPowerOn);
+    bus.clear();
     s.deepSleep(bus);
+    assert(bus.writes.size() >= 2 && bus.writes.front().command == 0x02);
     assert(lastRegister(bus, 0x07) == 0xA5);
     std::printf("Picco se0400: probe, init, packing and refresh passed\n");
     return 0;

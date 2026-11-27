@@ -97,9 +97,13 @@ void Ssd2677Driver::display(EpdBus& bus, const uint8_t* fb, const uint8_t* prev,
   // reason non-full frames ghosted). _old == nullptr (alloc failed) falls back to
   // an all-white old plane in sendPacked.
   sendPacked(bus, _old, fb);
-  // Stock powers off after every refresh (PON, 0x12, POF), whatever `turnOff` says.
-  (void)turnOff;
-  refreshWith(bus, mode == RefreshMode::Fast ? lut_picco_se0400_fast : lut_picco_se0400_full, true);
+  // Stock powers off after every refresh (PON, 0x12, POF), whatever `turnOff`
+  // says. This driver honors `turnOff` instead (CrossPoint owner ruling
+  // 2026-11-27, "Stay powered": firmware docs/menu-nav-lag-2026-11-27.md O5),
+  // so a run of menu steps skips the power cycle on each one. The caller owns
+  // the idle shutdown: FreeInkDisplay::powerOffBetweenFrames once refreshes
+  // stop. CrossPoint calls it after 2 s without a refresh.
+  refreshWith(bus, mode == RefreshMode::Fast ? lut_picco_se0400_fast : lut_picco_se0400_full, turnOff);
   if (_old) memcpy(_old, fb, geometry().bufferSize);  // new becomes old for the next frame
   _needsInitialFull = false;
 }
@@ -176,6 +180,9 @@ void Ssd2677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOff, co
 }
 
 void Ssd2677Driver::deepSleep(EpdBus& bus) {
+  // A refresh may have left the rails up (display() honors turnOff), so power
+  // them down first; stock never reached deep sleep powered.
+  powerOffBetweenFrames(bus);
   // Stock (FUN_4200b608): 0x07 with the 0xA5 check code.
   bus.cmd(CMD_DEEP_SLEEP);
   bus.data(0xA5);
