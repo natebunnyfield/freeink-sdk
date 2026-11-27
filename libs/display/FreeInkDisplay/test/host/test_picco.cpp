@@ -237,6 +237,19 @@ int main(int argc, char** argv) {
     for (const auto& w : bus.writes)
       if (w.command == 0x20) lut = &w.bytes;
     assert(*lut == Bytes(lut_picco_se0400_gray, lut_picco_se0400_gray + 535));
+    // The B/W frame before it left the rails up; the gray pass must still run
+    // stock's order: power off, the gray LUT, THEN power on, then refresh.
+    {
+      int pof = -1, lutAt = -1, pon = -1, refresh = -1;
+      for (int i = 0; i < static_cast<int>(bus.writes.size()); i++) {
+        const uint8_t c = bus.writes[i].command;
+        if (c == 0x02 && pof < 0) pof = i;
+        if (c == 0x20) lutAt = i;
+        if (c == 0x04) pon = i;
+        if (c == 0x12) refresh = i;
+      }
+      assert(pof >= 0 && pof < lutAt && lutAt < pon && pon < refresh);
+    }
     // The gray refresh powers off: idle shutdown has nothing left to do.
     const auto old = Bytes(s._old, s._old + 48000);
     bus.clear();

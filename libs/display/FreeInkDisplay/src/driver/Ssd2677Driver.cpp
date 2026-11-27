@@ -170,6 +170,13 @@ void Ssd2677Driver::displayGray(EpdBus& bus, const uint8_t* fb, bool turnOff, co
     display(bus, fb, nullptr, RefreshMode::Full, turnOff);
     return;
   }
+  // Power down first if a B/W refresh left the rails up (display() honors
+  // turnOff), so the gray pass runs stock's exact sequence: LUT, power-on,
+  // refresh. The gray LUT differs from the B/W ones in a setting the
+  // controller may only take at power-on (byte 6: 0x2C against 0x10), and a
+  // panel already powered would skip that power-on (adversarial review
+  // 2026-11-27, finding 2). Only gray passes pay this; menu steps do not.
+  powerOffBetweenFrames(bus);
   refreshWith(bus, lut_picco_se0400_gray, true);
   // NB: do NOT force the next frame to a full refresh here. Every reader page in
   // AA mode is a gray frame, so forcing a full on the following page flashed the
