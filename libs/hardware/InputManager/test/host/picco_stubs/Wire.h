@@ -10,17 +10,36 @@ struct WireStub {
   std::vector<uint8_t> tx, rx;
   uint8_t address = 0, mode = 0xF7;
   unsigned offset = 0;
+  bool touchAwake = false;
+  bool wakeWriteFails = false;
+  bool forceIrqLow = false;
+  unsigned wakeCommands = 0;
+  std::vector<uint8_t> wakeReply = {5, 0, 0xF0, 0, 8};
+  std::vector<std::vector<uint8_t>> beforeWakeReply;
   bool begin(int, int, uint32_t) { return true; }
   void setTimeOut(int) {}
   void beginTransmission(uint8_t a) { address = a; tx.clear(); }
   void write(uint8_t v) { tx.push_back(v); }
   void write(const uint8_t* v, size_t n) { tx.insert(tx.end(), v, v + n); }
-  void sync() { gpioLevels[11] = reports.empty() ? 1 : 0; }
-  void push(std::vector<uint8_t> r) { reports.push_back(r); sync(); }
+  void sync() { gpioLevels[11] = reports.empty() && !forceIrqLow ? 1 : 0; }
+  void push(std::vector<uint8_t> r) {
+    if (r.size() >= 3 && r[2] == 1 && !touchAwake) return;  // a sleeping controller sends no touch reports
+    reports.push_back(r);
+    sync();
+  }
   int endTransmission(bool = true) {
     if (address != 0x24) return 2;
     writes.push_back(tx);
-    if (tx == std::vector<uint8_t>{0x01, 0x00}) push({0x20, 0x00, mode, 0x00});  // HID descriptor reply
+    if (tx == std::vector<uint8_t>{5, 0, 0, 8}) {  // SET_POWER(ON)
+      ++wakeCommands;
+      if (wakeWriteFails) return 2;
+      touchAwake = true;
+      for (const auto& report : beforeWakeReply) push(report);
+      if (!wakeReply.empty()) push(wakeReply);
+    } else if (tx == std::vector<uint8_t>{5, 0, 1, 8}) {  // SET_POWER(SLEEP)
+      touchAwake = false;
+      push({5, 0, 0xF0, 1, 8});
+    } else if (tx == std::vector<uint8_t>{0x01, 0x00}) push({0x20, 0x00, mode, 0x00});  // HID descriptor reply
     else if (tx.size() == 13 && tx[7] == 0x3B) { mode = 0xF7; push({0x05, 0x00, 0x1F, 0x00, 0x3B}); }
     return 0;
   }

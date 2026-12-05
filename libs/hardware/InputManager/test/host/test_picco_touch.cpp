@@ -4,6 +4,7 @@
 
 #include <Wire.h>
 #include <InputManager.h>
+#include <Logging.h>
 
 static std::vector<uint8_t> touchReport(uint16_t x, uint16_t y, uint8_t event, uint8_t count = 1, uint8_t id = 0) {
   return {17, 0, 0x01, 0, 0, count, 0, 0x00, static_cast<uint8_t>((event << 5) | (id & 0x1F)), static_cast<uint8_t>(x),
@@ -23,6 +24,7 @@ int main() {
   assert(!powerInterruptEnabled);
   gpioLevels[2] = 1;
   assert(in.hasTouch());
+  assert(Wire.touchAwake && Wire.wakeCommands == 1);
   bool launched = false;
   for (const auto& w : Wire.writes)
     if (w.size() == 13 && w[7] == 0x3B) {
@@ -125,5 +127,75 @@ int main() {
   in.update();
   assert(in.wasTouchTap(tx, ty));
 
-  std::puts("Picco TMA525C touch passed");
+  // Upstream SDK 8bff3d2: ordinary touch reports and unrelated replies must not
+  // hide the power ACK.
+  Wire = WireStub{};
+  Wire.beforeWakeReply = {touchReport(100, 200, 0), {5, 0, 0xF0, 1, 8}, {5, 0, 0xF0, 0, 9}};
+  Wire.sync();
+  InputManager interleaved;
+  const auto errorsBeforeWake = loggedErrors;
+  interleaved.begin();
+  assert(Wire.touchAwake && Wire.wakeCommands == 1);
+  assert(loggedErrors == errorsBeforeWake && interleaved.hasTouch());
+  assert(!interleaved.wasTouchPressed());  // Startup reports never become UI input.
+  Wire.push(touchReport(100, 200, 0));
+  fakeNow += 20;
+  interleaved.update();
+  assert(interleaved.wasTouchPressed());
+
+  // A missing/bad ACK is bounded and logged, but an already-awake panel stays usable.
+  for (unsigned fault = 0; fault < 8; ++fault) {
+    Wire = WireStub{};
+    Wire.touchAwake = true;
+    if (fault == 0) Wire.wakeWriteFails = true;
+    if (fault == 1 || fault == 7) Wire.wakeReply.clear();
+    if (fault == 2) Wire.wakeReply = {4, 0, 0xF0, 0};
+    if (fault == 3) Wire.wakeReply = {5, 0, 0x1F, 0, 8};
+    if (fault == 4) Wire.wakeReply = {5, 0, 0xF0, 1, 8};
+    if (fault == 5) Wire.wakeReply = {5, 0, 0xF0, 0, 9};
+    if (fault == 6) {
+      Wire.wakeReply.assign(129, 0);  // An oversized pending report cannot spin forever.
+      Wire.wakeReply[0] = 129;
+    }
+    Wire.forceIrqLow = fault == 7;
+    Wire.sync();
+    InputManager fallback;
+    const auto start = fakeNow;
+    const auto errors = loggedErrors;
+    fallback.begin();
+    assert(fakeNow - start < 1200 && loggedErrors > errors);
+    assert(Wire.wakeCommands == 1 && fallback.hasTouch());
+    // Drop the intentionally malformed oversized report before normal input.
+    Wire.reports.clear();
+    Wire.forceIrqLow = false;
+    Wire.sync();
+    Wire.push(touchReport(100, 200, 0));
+    fakeNow += 20;
+    fallback.update();
+    assert(fallback.wasTouchPressed());
+  }
+
+  // Every initialization, including wake after sleep, explicitly powers touch on.
+  Wire = WireStub{};
+  Wire.sync();
+  InputManager resumed;
+  resumed.begin();
+  assert(Wire.touchAwake && Wire.wakeCommands == 1);
+  assert(resumed.prepareForDeepSleep() && !resumed.hasTouch() && !Wire.touchAwake);
+  resumed.begin();
+  assert(resumed.hasTouch() && Wire.touchAwake && Wire.wakeCommands == 2);
+  Wire.push(touchReport(100, 200, 0));
+  fakeNow += 20;
+  resumed.update();
+  assert(resumed.wasTouchPressed());
+
+  // Do not send an application-mode power command to an unrecognized controller mode.
+  Wire = WireStub{};
+  Wire.mode = 0x12;
+  Wire.sync();
+  InputManager unknown;
+  unknown.begin();
+  assert(!unknown.hasTouch() && Wire.wakeCommands == 0);
+
+  std::puts("Picco TMA525C touch and power-on initialization passed");
 }
